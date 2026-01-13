@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Combined Office Sensor Map</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root {
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+        color: #0f172a;
+        background: #e5e7eb;
+      }
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        justify-content: center;
+        align-items: stretch;
+        padding: 24px;
+      }
+
+      .app {
+        width: min(1300px, 100%);
+        background: #f9fafb;
+        border-radius: 24px;
+        box-shadow: 0 28px 80px rgba(15, 23, 42, 0.2);
+        padding: 26px 26px 22px;
+        display: grid;
+        grid-template-columns: 1.7fr 1.1fr;
+        gap: 22px;
+      }
+
+      .header {
+        grid-column: 1 / -1;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 10px;
+      }
+
+      .header h1 {
+        margin: 0;
+        font-size: 24px;
+        letter-spacing: 0.03em;
+      }
+
+      .header span { font-size: 13px; color: #6b7280; }
+
+      .map-wrapper {
+        border-radius: 20px;
+        background: #ffffff;
+        border: 1px solid #e5e7eb;
+        padding: 14px 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .map-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+
+      .map-header h2 { margin: 0; font-size: 16px; }
+      .map-header span { font-size: 12px; color: #6b7280; }
+
+      .map-canvas {
+        position: relative;
+        border-radius: 18px;
+        background-image: linear-gradient(#e5e7eb 1px, transparent 1px),
+          linear-gradient(90deg, #e5e7eb 1px, transparent 1px);
+        background-size: 16px 16px;
+        background-color: #f9fafb;
+        border: 1px solid #d1d5db;
+        aspect-ratio: 9 / 5;
+        overflow: hidden;
+      }
+
+      /* heatmap above background, below rooms */
+      #heatmapCanvas {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 1;
+      }
+
+      .room-region {
+        position: absolute;
+        border-radius: 8px;
+        border: 2px solid #111827;
+        background: rgba(248, 250, 252, 0.25);
+        cursor: pointer;
+        transition:
+          box-shadow 0.16s ease,
+          transform 0.16s ease,
+          border-color 0.16s ease,
+          background 0.16s ease;
+        z-index: 3;
+      }
+
+      .room-region:hover {
+        box-shadow: 0 14px 28px rgba(15, 23, 42, 0.22);
+        transform: translateY(-1px);
+      }
+
+      .room-region.selected {
+        border-color: #0ea5e9;
+        background: linear-gradient(
+          135deg,
+          rgba(239, 246, 255, 0.55) 0%,
+          rgba(249, 250, 251, 0.25) 35%,
+          rgba(236, 254, 255, 0.55) 100%
+        );
+        box-shadow: 0 18px 40px rgba(14, 165, 233, 0.35);
+      }
+
+      .room-label-main {
+        position: absolute;
+        left: 10px;
+        top: 6px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #111827;
+        background: rgba(255, 255, 255, 0.9);
+        padding: 2px 6px;
+        border-radius: 999px;
+        border: 1px solid rgba(148, 163, 184, 0.8);
+        z-index: 4;
+      }
+
+      .desk-block {
+        position: absolute;
+        border-radius: 6px;
+        border: 2px solid #0f172a;
+      }
+
+      .sensor-dot {
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        cursor: pointer;
+        z-index: 6;
+      }
+
+      .sensor-dot.selected {
+        box-shadow: 0 0 0 2px #0ea5e9, 0 0 0 6px rgba(56, 189, 248, 0.35);
+      }
+
+      .sensor-green { background: #22c55e; }
+      .sensor-orange { background: #f97316; }
+
+      .sensor-label {
+        position: absolute;
+        font-size: 10px;
+        color: #111827;
+        background: rgba(255, 255, 255, 0.92);
+        padding: 2px 4px;
+        border-radius: 6px;
+        border: 1px solid rgba(148, 163, 184, 0.7);
+        transform: translate(-50%, -120%);
+        white-space: nowrap;
+        z-index: 6;
+        pointer-events: none;
+      }
+
+      .details-panel {
+        border-radius: 20px;
+        background: #ffffff;
+        border: 1px solid #e5e7eb;
+        padding: 18px 18px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .details-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+
+      .details-header h2 { margin: 0; font-size: 19px; }
+
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        background: #e0f2fe;
+        border-radius: 999px;
+        padding: 4px 9px;
+        color: #0369a1;
+        border: 1px solid #bae6fd;
+      }
+
+      .tag span {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: #0ea5e9;
+      }
+
+      .metrics-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .metric {
+        border-radius: 12px;
+        border: 1px solid #e5e7eb;
+        background: #f9fafb;
+        padding: 8px 10px;
+      }
+
+      .metric span { display: block; font-size: 11px; color: #6b7280; }
+      .metric strong { font-size: 15px; }
+
+      /* sensor list layout */
+      .sensor-table {
+        margin-top: 4px;
+        border-radius: 10px;
+        border: 1px solid #e5e7eb;
+        background: #f9fafb;
+        padding: 10px;
+        font-size: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .sensor-card {
+        background: #fff;
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        padding: 10px;
+      }
+
+      .sensor-card-top {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 10px;
+        align-items: start;
+      }
+
+      .sensor-card-title {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .sensor-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        padding: 4px 8px;
+        border-radius: 999px;
+        width: fit-content;
+        font-weight: 600;
+      }
+
+      .sensor-chip.green { background: #dcfce7; color: #166534; }
+      .sensor-chip.orange { background: #ffedd5; color: #9a3412; }
+
+      .sensor-chip .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        background: currentColor;
+        opacity: 0.55;
+      }
+
+      .sensor-pos { font-size: 11px; color: #4b5563; line-height: 1.3; }
+      .sensor-notes { font-size: 11px; color: #6b7280; line-height: 1.3; }
+
+      .sensor-height {
+        font-size: 12px;
+        font-weight: 700;
+        color: #111827;
+        white-space: nowrap;
+      }
+
+      .env-metrics {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+
+      .env-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        border: 1px solid #e5e7eb;
+        background: #f9fafb;
+        color: #4b5563;
+        font-weight: 600;
+      }
+
+      .env-pill.temp { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+      .env-pill.humid { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
+      .env-pill.co2 { border-color: #bbf7d0; background: #ecfdf3; color: #166534; }
+
+      .env-dot { width: 8px; height: 8px; border-radius: 999px; }
+      .env-pill.temp .env-dot { background: #ef4444; }
+      .env-pill.humid .env-dot { background: #3b82f6; }
+      .env-pill.co2 .env-dot { background: #22c55e; }
+
+      .placeholder-text { font-size: 13px; color: #9ca3af; margin-top: 6px; }
+
+      #selectedSensorPanel {
+        margin-top: 4px;
+        font-size: 12px;
+        color: #4b5563;
+        display: none;
+        border-radius: 10px;
+        border: 1px solid #e5e7eb;
+        background: #f9fafb;
+        padding: 10px;
+      }
+
+      #selectedSensorHeader { font-size: 12px; margin-bottom: 6px; }
+      #selectedSensorName { font-weight: 700; color: #111827; }
+      #selectedEnvPills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+      .distance-list {
+        margin-top: 10px;
+        border-top: 1px dashed #e5e7eb;
+        padding-top: 8px;
+      }
+
+      .distance-title { font-size: 11px; color: #6b7280; margin-bottom: 6px; }
+
+      .distance-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11px;
+        padding: 3px 0;
+      }
+
+      .distance-row span:first-child { color: #4b5563; }
+      .distance-row span:last-child { font-weight: 700; color: #111827; white-space: nowrap; }
+
+      @media (max-width: 960px) {
+        .app { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="app">
+      <header class="header">
+        <h1>Temporary Office Sensor Layout</h1>
+        <span>Click a room or sensor to inspect it. Heatmap uses sensor temperature.</span>
+      </header>
+
+      <section class="map-wrapper">
+        <div class="map-header">
+          <h2>Combined Floor Plan</h2>
+          <span>Long hallway across the top, small office at the right end, small meeting room bottom-left.</span>
+        </div>
+
+        <div class="map-canvas" id="mapCanvas">
+          <canvas id="heatmapCanvas"></canvas>
+
+          <!-- Vector Hallway (LONG TOP STRIP) -->
+          <div class="room-region" data-room-id="vector-hallway" style="left:6%; top:8%; width:72%; height:22%;">
+            <div class="room-label-main">Vector Hallway</div>
+
+            <div class="desk-block" style="left:48%; top:46%; width:4.5%; height:18%;"></div>
+            <div class="desk-block" style="left:35%; top:34%; width:10%; height:32%; border-radius:10px;"></div>
+            <div class="desk-block" style="left:57%; top:40%; width:10%; height:32%; border-radius:10px;"></div>
+
+            <div id="sensor-vector-upper" class="sensor-dot sensor-green" style="left:40%; top:50%;"></div>
+            <div class="sensor-label" style="left:40%; top:50%;">ESP</div>
+
+            <div id="sensor-vector-lower" class="sensor-dot sensor-green" style="left:62%; top:54%;"></div>
+            <div class="sensor-label" style="left:62%; top:54%;">ESP</div>
+          </div>
+
+          <!-- Office 3.207 (SMALL ROOM AT END OF HALLWAY, SAME HEIGHT) -->
+          <div class="room-region" data-room-id="office-3207" style="left:78%; top:8%; width:16%; height:22%;">
+            <div class="room-label-main">Office 3.207</div>
+
+            <div class="desk-block" style="left:6%; top:38%; width:16%; height:38%;"></div>
+            <div class="desk-block" style="left:30%; top:30%; width:64%; height:45%; border-radius:14px;"></div>
+
+            <div id="sensor-office-3207-central" class="sensor-dot sensor-green" style="left:62%; top:55%;"></div>
+            <div class="sensor-label" style="left:62%; top:55%;">Central ESP</div>
+
+            <div id="sensor-office-3207-north" class="sensor-dot sensor-orange" style="left:78%; top:22%;"></div>
+            <div class="sensor-label" style="left:78%; top:22%;">Desk ESP</div>
+
+            <div id="sensor-office-3207-door" class="sensor-dot sensor-orange" style="left:86%; top:78%;"></div>
+            <div class="sensor-label" style="left:86%; top:78%;">Door ESP</div>
+          </div>
+
+          <!-- Meeting Room (SMALL, BOTTOM-LEFT OFF THE HALLWAY) -->
+          <div class="room-region" data-room-id="meeting-room" style="left:6%; top:30%; width:30%; height:34%;">
+            <div class="room-label-main">Meeting Room</div>
+
+            <div class="desk-block" style="left:12%; top:22%; width:76%; height:58%;"></div>
+
+            <div id="sensor-meeting-centre" class="sensor-dot sensor-green" style="left:50%; top:52%;"></div>
+            <div class="sensor-label" style="left:50%; top:52%;">Desk Centre ESP</div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="details-panel">
+        <div class="details-header">
+          <h2 id="roomTitle">Select a room</h2>
+          <div class="tag"><span></span><strong id="roomTag">Overview</strong></div>
+        </div>
+
+        <p id="roomSummary" class="placeholder-text">
+          Click any room/sensor to see info and distances. Heatmap stays inside each room.
+        </p>
+
+        <div class="metrics-grid" id="metricsGrid" style="display:none;">
+          <div class="metric">
+            <span>Room size</span>
+            <strong id="metricSize"></strong>
+          </div>
+          <div class="metric">
+            <span>Desk height</span>
+            <strong id="metricDeskHeight"></strong>
+          </div>
+          <div class="metric">
+            <span>Recommended sensor height</span>
+            <strong id="metricSensorHeight"></strong>
+          </div>
+        </div>
+
+        <div id="sensorBlock" style="display:none;">
+          <div class="section-label" style="margin-top:4px;">ESP positions in this room</div>
+          <div class="sensor-table" id="sensorTable"></div>
+        </div>
+
+        <div id="selectedSensorPanel">
+          <div id="selectedSensorHeader">
+            Selected sensor: <span id="selectedSensorName"></span>
+          </div>
+          <div id="selectedEnvPills"></div>
+          <div id="distanceList" class="distance-list"></div>
+        </div>
+
+        <!-- ===== Upload & JSON Builder + Auto Update Map ===== -->
+        <div style="margin-top: 8px; border-top: 1px dashed #e5e7eb; padding-top: 12px;">
+          <div style="display:flex; justify-content:space-between; align-items:baseline;">
+            <h3 style="margin:0; font-size:14px;">Upload room image → JSON</h3>
+            <span style="font-size:12px; color:#6b7280;">Trace outline + place sensors</span>
+          </div>
+
+          <div style="display:flex; gap:10px; margin-top:10px; flex-wrap:wrap;">
+            <input id="roomImageInput" type="file" accept="image/*" />
+
+            <button id="modeOutline" type="button"
+              style="padding:8px 10px; border-radius:10px; border:1px solid #e5e7eb; background:#fff; cursor:pointer;">
+              Mode: Outline
+            </button>
+
+            <button id="modeSensor" type="button"
+              style="padding:8px 10px; border-radius:10px; border:1px solid #e5e7eb; background:#fff; cursor:pointer;">
+              Mode: Sensor
+            </button>
+
+            <button id="undoPoint" type="button"
+              style="padding:8px 10px; border-radius:10px; border:1px solid #e5e7eb; background:#fff; cursor:pointer;">
+              Undo
+            </button>
+
+            <button id="clearAll" type="button"
+              style="padding:8px 10px; border-radius:10px; border:1px solid #e5e7eb; background:#fff; cursor:pointer;">
+              Clear
+            </button>
+
+            <button id="exportJson" type="button"
+              style="padding:8px 10px; border-radius:10px; border:1px solid #bae6fd; background:#e0f2fe; cursor:pointer; font-weight:700; color:#0369a1;">
+              Export JSON
+            </button>
+
+            <button id="updateMapFromJson" type="button"
+              style="padding:8px 10px; border-radius:10px; border:1px solid #bbf7d0; background:#ecfdf3; cursor:pointer; font-weight:700; color:#166534;">
+              Update Map From JSON
+            </button>
+          </div>
+
+          <div style="margin-top:10px; border:1px solid #e5e7eb; border-radius:14px; overflow:hidden; background:#f9fafb;">
+            <canvas id="traceCanvas" style="width:100%; display:block; aspect-ratio: 16 / 9;"></canvas>
+          </div>
+
+          <div style="margin-top:10px;">
+            <div style="font-size:12px; color:#6b7280; margin-bottom:6px;">
+              Output JSON (copy/paste)
+            </div>
+            <textarea id="jsonOutput" rows="8"
+              style="width:100%; border:1px solid #e5e7eb; border-radius:12px; padding:10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; background:#fff;"></textarea>
+          </div>
+
+          <div style="margin-top:8px; font-size:12px; color:#6b7280; line-height:1.4;">
+            • Outline mode: click points around the room.<br/>
+            • Sensor mode: click to place sensors; you’ll be prompted for a name + temperature.<br/>
+            • Click <b>Update Map From JSON</b> to overwrite the meeting room sensors with your imported sensors.
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <script>
+      // ======================
+      // Data
+      // ======================
+      const roomData = {
+        "office-3207": {
+          title: "Office 3.207",
+          tag: "Small room at corridor end",
+          summary: "Small office at the right end of the vector hallway (same height as hallway).",
+          size: "≈ 2.5 m × 2.0 m (approx.)",
+          deskHeight: "0.75 m worktops",
+          sensorHeight: "0.75 m (desk level)",
+          rect: { left: 78, top: 8, width: 16, height: 22 },
+          sensors: [
+            { id:"office-3207-central", domId:"sensor-office-3207-central", name:"Central Table ESP", position:"Main desk/table in the office", height:"0.75 m", notes:"", color:"green", x:62,y:55, temperature:23.4, humidity:42, co2:515 },
+            { id:"office-3207-north", domId:"sensor-office-3207-north", name:"Desk North ESP", position:"Upper area of the office", height:"0.75 m", notes:"", color:"orange", x:78,y:22, temperature:25.1, humidity:47, co2:650 },
+            { id:"office-3207-door", domId:"sensor-office-3207-door", name:"Door Corner ESP", position:"Door-side corner", height:"0.75 m", notes:"", color:"orange", x:86,y:78, temperature:24.2, humidity:44, co2:720 }
+          ]
+        },
+
+        "vector-hallway": {
+          title: "Vector Hallway",
+          tag: "Long strip hallway",
+          summary: "Long hallway strip across the top, with a small office attached at the right end and a small meeting room attached at the bottom-left.",
+          size: "≈ 11.0 m × 2.0 m",
+          deskHeight: "0.45 m surfaces",
+          sensorHeight: "0.45–0.6 m",
+          rect: { left: 6, top: 8, width: 72, height: 22 },
+          sensors: [
+            { id:"vector-upper", domId:"sensor-vector-upper", name:"Upper Hall ESP", position:"Left-side table area in the hallway", height:"0.45 m", notes:"", color:"green", x:40,y:50, temperature:22.0, humidity:38, co2:480 },
+            { id:"vector-lower", domId:"sensor-vector-lower", name:"Lower Hall ESP", position:"Right-side table area in the hallway", height:"0.45 m", notes:"", color:"green", x:62,y:54, temperature:22.6, humidity:39, co2:520 }
+          ]
+        },
+
+        "meeting-room": {
+          title: "Meeting Room",
+          tag: "Small room off hallway",
+          summary: "Small meeting room attached below the left side of the hallway.",
+          size: "≈ 3.3 m × 2.6 m (approx.)",
+          deskHeight: "0.80 m table",
+          sensorHeight: "0.80 m",
+          rect: { left: 6, top: 30, width: 30, height: 34 },
+          sensors: [
+            { id:"meeting-centre", domId:"sensor-meeting-centre", name:"Desk Centre ESP", position:"Centre of the main table", height:"0.80 m", notes:"", color:"green", x:50,y:52, temperature:21.5, humidity:40, co2:560 }
+          ]
+        }
+      };
+
+      // ======================
+      // UI refs
+      // ======================
+      const roomRegions = document.querySelectorAll(".room-region");
+      const roomTitle = document.getElementById("roomTitle");
+      const roomTag = document.getElementById("roomTag");
+      const roomSummary = document.getElementById("roomSummary");
+      const metricsGrid = document.getElementById("metricsGrid");
+      const metricSize = document.getElementById("metricSize");
+      const metricDeskHeight = document.getElementById("metricDeskHeight");
+      const metricSensorHeight = document.getElementById("metricSensorHeight");
+      const sensorBlock = document.getElementById("sensorBlock");
+      const sensorTable = document.getElementById("sensorTable");
+      const selectedSensorPanel = document.getElementById("selectedSensorPanel");
+      const selectedSensorNameEl = document.getElementById("selectedSensorName");
+      const selectedEnvPills = document.getElementById("selectedEnvPills");
+      const distanceList = document.getElementById("distanceList");
+
+      const mapCanvas = document.getElementById("mapCanvas");
+      const heatmapCanvas = document.getElementById("heatmapCanvas");
+      const heatCtx = heatmapCanvas.getContext("2d");
+
+      // ======================
+      // Room selection + sensor list
+      // ======================
+      function selectRoom(id) {
+        roomRegions.forEach((r) => r.classList.toggle("selected", r.dataset.roomId === id));
+        const data = roomData[id];
+        if (!data) return;
+
+        roomTitle.textContent = data.title;
+        roomTag.textContent = data.tag;
+        roomSummary.textContent = data.summary;
+
+        metricsGrid.style.display = "grid";
+        metricSize.textContent = data.size;
+        metricDeskHeight.textContent = data.deskHeight;
+        metricSensorHeight.textContent = data.sensorHeight;
+
+        sensorBlock.style.display = "block";
+        sensorTable.innerHTML = "";
+
+        data.sensors.forEach((s) => {
+          const card = document.createElement("div");
+          card.className = "sensor-card";
+
+          const top = document.createElement("div");
+          top.className = "sensor-card-top";
+
+          const left = document.createElement("div");
+          left.className = "sensor-card-title";
+
+          const chip = document.createElement("div");
+          chip.className = "sensor-chip " + (s.color === "orange" ? "orange" : "green");
+          chip.innerHTML = '<span class="dot"></span><span>' + s.name + "</span>";
+
+          const pos = document.createElement("div");
+          pos.className = "sensor-pos";
+          pos.textContent = s.position;
+
+          const notes = document.createElement("div");
+          notes.className = "sensor-notes";
+          notes.textContent = s.notes || "";
+
+          left.appendChild(chip);
+          left.appendChild(pos);
+          left.appendChild(notes);
+
+          const height = document.createElement("div");
+          height.className = "sensor-height";
+          height.textContent = s.height;
+
+          top.appendChild(left);
+          top.appendChild(height);
+
+          const envRow = document.createElement("div");
+          envRow.className = "env-metrics";
+
+          const t = typeof s.temperature === "number" ? s.temperature.toFixed(1) + "°C" : "–";
+          const h = typeof s.humidity === "number" ? s.humidity + "% RH" : "–";
+          const c = typeof s.co2 === "number" ? s.co2 + " ppm" : "–";
+
+          const pillTemp = document.createElement("div");
+          pillTemp.className = "env-pill temp";
+          pillTemp.innerHTML = '<span class="env-dot"></span><span>Temp ' + t + "</span>";
+
+          const pillHumid = document.createElement("div");
+          pillHumid.className = "env-pill humid";
+          pillHumid.innerHTML = '<span class="env-dot"></span><span>Humidity ' + h + "</span>";
+
+          const pillCo2 = document.createElement("div");
+          pillCo2.className = "env-pill co2";
+          pillCo2.innerHTML = '<span class="env-dot"></span><span>CO₂ ' + c + "</span>";
+
+          envRow.appendChild(pillTemp);
+          envRow.appendChild(pillHumid);
+          envRow.appendChild(pillCo2);
+
+          card.appendChild(top);
+          card.appendChild(envRow);
+          sensorTable.appendChild(card);
+        });
+      }
+
+      // ======================
+      // Heat coloring
+      // ======================
+      function tempToColor(temp, alpha) {
+        if (typeof temp !== "number" || Number.isNaN(temp)) return "rgba(148,163,184," + alpha + ")";
+        const min = 19, max = 28;
+        const tNorm = Math.max(0, Math.min(1, (temp - min) / (max - min)));
+        let r, g, b;
+        if (tNorm < 0.25) {
+          const k = tNorm / 0.25;
+          r = 59 + k * (37 - 59); g = 130 + k * (197 - 130); b = 246 + k * (94 - 246);
+        } else if (tNorm < 0.5) {
+          const k = (tNorm - 0.25) / 0.25;
+          r = 37 + k * (249 - 37); g = 197 + k * (115 - 197); b = 94 + k * (22 - 94);
+        } else if (tNorm < 0.75) {
+          const k = (tNorm - 0.5) / 0.25;
+          r = 249 + k * (239 - 249); g = 115 + k * (68 - 115); b = 22 + k * (68 - 22);
+        } else {
+          const k = (tNorm - 0.75) / 0.25;
+          r = 239 + k * (255 - 239); g = 68 + k * (255 - 68); b = 68 + k * (255 - 68);
+        }
+        return "rgba(" + (r | 0) + "," + (g | 0) + "," + (b | 0) + "," + alpha + ")";
+      }
+
+      function getSensorGlobalPerc(roomId, sensor) {
+        const rect = roomData[roomId].rect;
+        const xPerc = rect.left + (rect.width * sensor.x) / 100;
+        const yPerc = rect.top + (rect.height * sensor.y) / 100;
+        return { xPerc, yPerc };
+      }
+
+      // ======================
+      // Heatmap (bigger radius)
+      // ======================
+      function drawHeatmap() {
+        const rectCanvas = mapCanvas.getBoundingClientRect();
+        heatmapCanvas.width = rectCanvas.width;
+        heatmapCanvas.height = rectCanvas.height;
+
+        const w = heatmapCanvas.width;
+        const h = heatmapCanvas.height;
+        heatCtx.clearRect(0, 0, w, h);
+
+        Object.keys(roomData).forEach((roomId) => {
+          const room = roomData[roomId];
+          const rect = room.rect;
+
+          const roomW = (rect.width / 100) * w;
+          const roomH = (rect.height / 100) * h;
+
+          // Bigger heat blobs
+          const baseRadius = Math.min(roomW, roomH) * 1.35;
+
+          const x0 = (rect.left / 100) * w;
+          const y0 = (rect.top / 100) * h;
+          const x1 = ((rect.left + rect.width) / 100) * w;
+          const y1 = ((rect.top + rect.height) / 100) * h;
+
+          room.sensors.forEach((s) => {
+            if (typeof s.temperature !== "number" || Number.isNaN(s.temperature)) return;
+
+            const gp = getSensorGlobalPerc(roomId, s);
+            const cx = (gp.xPerc / 100) * w;
+            const cy = (gp.yPerc / 100) * h;
+
+            const grad = heatCtx.createRadialGradient(cx, cy, 0, cx, cy, baseRadius);
+            grad.addColorStop(0, tempToColor(s.temperature, 0.9));
+            grad.addColorStop(1, tempToColor(s.temperature, 0));
+
+            heatCtx.save();
+            heatCtx.beginPath();
+            heatCtx.rect(x0, y0, x1 - x0, y1 - y0);
+            heatCtx.clip();
+
+            heatCtx.fillStyle = grad;
+            heatCtx.beginPath();
+            heatCtx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
+            heatCtx.fill();
+            heatCtx.restore();
+          });
+        });
+      }
+
+      // ======================
+      // Distances
+      // ======================
+      function computeDistancesFrom(roomId, sensor) {
+        const allSensors = [];
+        Object.keys(roomData).forEach((rId) => {
+          roomData[rId].sensors.forEach((s) => {
+            const gp = getSensorGlobalPerc(rId, s);
+            allSensors.push({
+              roomId: rId,
+              sensor: s,
+              xPerc: gp.xPerc,
+              yPerc: gp.yPerc
+            });
+          });
+        });
+
+        const origin = getSensorGlobalPerc(roomId, sensor);
+        const distances = [];
+
+        allSensors.forEach((entry) => {
+          if (entry.sensor.id === sensor.id && entry.roomId === roomId) return;
+          const dx = origin.xPerc - entry.xPerc;
+          const dy = origin.yPerc - entry.yPerc;
+          const planar = Math.hypot(dx, dy);
+
+          // Scaling: 1% of map ≈ 0.6 m
+          const metres = planar * 0.6;
+
+          distances.push({
+            label: roomData[entry.roomId].title + " – " + entry.sensor.name,
+            value: metres
+          });
+        });
+
+        distances.sort((a, b) => a.value - b.value);
+        return distances;
+      }
+
+      function updateDistancePanel(roomId, sensor) {
+        const distances = computeDistancesFrom(roomId, sensor);
+        distanceList.innerHTML = "";
+
+        const title = document.createElement("div");
+        title.className = "distance-title";
+        title.textContent = "Distances to other ESPs (approx.):";
+        distanceList.appendChild(title);
+
+        distances.forEach((d) => {
+          const row = document.createElement("div");
+          row.className = "distance-row";
+
+          const name = document.createElement("span");
+          name.textContent = d.label;
+
+          const val = document.createElement("span");
+          val.textContent = d.value.toFixed(1) + " m";
+
+          row.appendChild(name);
+          row.appendChild(val);
+          distanceList.appendChild(row);
+        });
+      }
+
+      function selectSensor(roomId, sensor) {
+        document
+          .querySelectorAll(".sensor-dot")
+          .forEach((d) => d.classList.toggle("selected", d.id === sensor.domId));
+
+        selectedSensorPanel.style.display = "block";
+        selectedSensorNameEl.textContent = sensor.name + " – " + roomData[roomId].title;
+
+        selectedEnvPills.innerHTML = "";
+
+        const t = typeof sensor.temperature === "number" ? sensor.temperature.toFixed(1) + "°C" : "–";
+        const h = typeof sensor.humidity === "number" ? sensor.humidity + "% RH" : "–";
+        const c = typeof sensor.co2 === "number" ? sensor.co2 + " ppm CO₂" : "–";
+
+        const pillTemp = document.createElement("div");
+        pillTemp.className = "env-pill temp";
+        pillTemp.innerHTML = '<span class="env-dot"></span><span>' + t + "</span>";
+
+        const pillHumid = document.createElement("div");
+        pillHumid.className = "env-pill humid";
+        pillHumid.innerHTML = '<span class="env-dot"></span><span>' + h + "</span>";
+
+        const pillCo2 = document.createElement("div");
+        pillCo2.className = "env-pill co2";
+        pillCo2.innerHTML = '<span class="env-dot"></span><span>' + c + "</span>";
+
+        selectedEnvPills.appendChild(pillTemp);
+        selectedEnvPills.appendChild(pillHumid);
+        selectedEnvPills.appendChild(pillCo2);
+
+        updateDistancePanel(roomId, sensor);
+        selectRoom(roomId);
+      }
+
+      // Bind room clicks
+      roomRegions.forEach((region) => {
+        region.addEventListener("click", () => selectRoom(region.dataset.roomId));
+      });
+
+      // Bind initial sensor clicks
+      Object.keys(roomData).forEach((roomId) => {
+        const room = roomData[roomId];
+        room.sensors.forEach((s) => {
+          const el = document.getElementById(s.domId);
+          if (el) {
+            el.addEventListener("click", (e) => {
+              e.stopPropagation();
+              selectSensor(roomId, s);
+            });
+          }
+        });
+      });
+
+      // ===============================
+      // Upload Image -> Trace -> Export JSON + Update Map
+      // ===============================
+      const roomImageInput = document.getElementById("roomImageInput");
+      const traceCanvas = document.getElementById("traceCanvas");
+      const tctx = traceCanvas.getContext("2d");
+
+      const modeOutlineBtn = document.getElementById("modeOutline");
+      const modeSensorBtn = document.getElementById("modeSensor");
+      const undoPointBtn = document.getElementById("undoPoint");
+      const clearAllBtn = document.getElementById("clearAll");
+      const exportJsonBtn = document.getElementById("exportJson");
+      const updateMapFromJsonBtn = document.getElementById("updateMapFromJson");
+      const jsonOutput = document.getElementById("jsonOutput");
+
+      let traceImg = new Image();
+      let imgLoaded = false;
+
+      let traceMode = "outline";
+      let outlinePts = [];
+      let sensorsPlaced = [];
+
+      function setTraceMode(next) {
+        traceMode = next;
+        modeOutlineBtn.style.borderColor = (traceMode === "outline") ? "#0ea5e9" : "#e5e7eb";
+        modeSensorBtn.style.borderColor = (traceMode === "sensor") ? "#0ea5e9" : "#e5e7eb";
+      }
+      setTraceMode("outline");
+
+      function getContainRect(imgW, imgH, boxW, boxH) {
+        const imgAR = imgW / imgH;
+        const boxAR = boxW / boxH;
+        let w, h, x, y;
+        if (imgAR > boxAR) {
+          w = boxW;
+          h = boxW / imgAR;
+          x = 0;
+          y = (boxH - h) / 2;
+        } else {
+          h = boxH;
+          w = boxH * imgAR;
+          y = 0;
+          x = (boxW - w) / 2;
+        }
+        return { x, y, w, h };
+      }
+
+      function fitTraceCanvas() {
+        const r = traceCanvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        traceCanvas.width = Math.round(r.width * dpr);
+        traceCanvas.height = Math.round(r.height * dpr);
+        tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        redrawTrace();
+      }
+
+      function redrawTrace() {
+        const r = traceCanvas.getBoundingClientRect();
+        tctx.clearRect(0, 0, r.width, r.height);
+
+        if (imgLoaded) {
+          const draw = getContainRect(traceImg.width, traceImg.height, r.width, r.height);
+          tctx.drawImage(traceImg, draw.x, draw.y, draw.w, draw.h);
+        } else {
+          tctx.save();
+          tctx.fillStyle = "#f9fafb";
+          tctx.fillRect(0, 0, r.width, r.height);
+          tctx.fillStyle = "#9ca3af";
+          tctx.font = "14px system-ui";
+          tctx.fillText("Upload an image to start tracing…", 14, 28);
+          tctx.restore();
+        }
+
+        // outline
+        if (outlinePts.length > 0) {
+          tctx.save();
+          tctx.lineWidth = 2;
+          tctx.strokeStyle = "#0ea5e9";
+          tctx.beginPath();
+          tctx.moveTo(outlinePts[0].x, outlinePts[0].y);
+          for (let i = 1; i < outlinePts.length; i++) tctx.lineTo(outlinePts[i].x, outlinePts[i].y);
+          tctx.stroke();
+
+          for (const p of outlinePts) {
+            tctx.beginPath();
+            tctx.fillStyle = "#0ea5e9";
+            tctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+            tctx.fill();
+          }
+          tctx.restore();
+        }
+
+        // sensors
+        if (sensorsPlaced.length > 0) {
+          tctx.save();
+          for (const s of sensorsPlaced) {
+            tctx.fillStyle = "#111827";
+            tctx.strokeStyle = "#fff";
+            tctx.lineWidth = 2;
+            tctx.beginPath();
+            tctx.rect(s.x - 6, s.y - 6, 12, 12);
+            tctx.fill();
+            tctx.stroke();
+
+            tctx.font = "12px system-ui";
+            tctx.fillStyle = "#111827";
+            tctx.fillText(`${s.name} (${s.temp}°C)`, s.x + 10, s.y - 8);
+          }
+          tctx.restore();
+        }
+      }
+
+      function canvasPointToImagePercent(px, py) {
+        const r = traceCanvas.getBoundingClientRect();
+        const draw = getContainRect(traceImg.width, traceImg.height, r.width, r.height);
+        const ix = (px - draw.x) / draw.w;
+        const iy = (py - draw.y) / draw.h;
+        return {
+          xPct: Math.max(0, Math.min(1, ix)) * 100,
+          yPct: Math.max(0, Math.min(1, iy)) * 100
+        };
+      }
+
+      roomImageInput.addEventListener("change", (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = () => {
+          traceImg = new Image();
+          traceImg.onload = () => {
+            imgLoaded = true;
+            outlinePts = [];
+            sensorsPlaced = [];
+            jsonOutput.value = "";
+            fitTraceCanvas();
+          };
+          traceImg.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+
+      modeOutlineBtn.addEventListener("click", () => setTraceMode("outline"));
+      modeSensorBtn.addEventListener("click", () => setTraceMode("sensor"));
+
+      undoPointBtn.addEventListener("click", () => {
+        if (traceMode === "outline" && outlinePts.length) outlinePts.pop();
+        else if (traceMode === "sensor" && sensorsPlaced.length) sensorsPlaced.pop();
+        redrawTrace();
+      });
+
+      clearAllBtn.addEventListener("click", () => {
+        outlinePts = [];
+        sensorsPlaced = [];
+        jsonOutput.value = "";
+        redrawTrace();
+      });
+
+      traceCanvas.addEventListener("click", (ev) => {
+        if (!imgLoaded) return;
+
+        const r = traceCanvas.getBoundingClientRect();
+        const x = ev.clientX - r.left;
+        const y = ev.clientY - r.top;
+
+        if (traceMode === "outline") {
+          outlinePts.push({ x, y });
+          redrawTrace();
+          return;
+        }
+
+        if (traceMode === "sensor") {
+          const name = prompt("Sensor name?", "ESP");
+          if (!name) return;
+
+          const tempStr = prompt("Temperature (°C)?", "23.0");
+          const temp = Number(tempStr);
+          if (!Number.isFinite(temp)) return alert("Temp must be a number.");
+
+          sensorsPlaced.push({ name, temp: Math.round(temp * 10) / 10, x, y });
+          redrawTrace();
+        }
+      });
+
+      exportJsonBtn.addEventListener("click", () => {
+        if (!imgLoaded) return alert("Upload an image first.");
+        if (outlinePts.length < 3) return alert("Trace an outline (at least 3 points).");
+
+        const outlinePct = outlinePts.map(p => canvasPointToImagePercent(p.x, p.y));
+        const sensorsPct = sensorsPlaced.map(s => {
+          const p = canvasPointToImagePercent(s.x, s.y);
+          return { name: s.name, temperature: s.temp, xPct: p.xPct, yPct: p.yPct };
+        });
+
+        const out = {
+          version: 1,
+          image: { name: roomImageInput.files?.[0]?.name || "room-image" },
+          room: { outline: outlinePct, sensors: sensorsPct },
+          notes: "Coordinates are percent relative to the displayed image bounds (contain-fit)."
+        };
+
+        jsonOutput.value = JSON.stringify(out, null, 2);
+      });
+
+      function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+      function updateRoomSensorsFromTraceJSON(roomId, jsonText) {
+        let parsed;
+        try { parsed = JSON.parse(jsonText); }
+        catch { alert("Invalid JSON. Click Export JSON first."); return; }
+
+        const outline = parsed?.room?.outline;
+        const sensors = parsed?.room?.sensors;
+
+        if (!Array.isArray(outline) || outline.length < 3) {
+          alert("JSON missing a valid outline array.");
+          return;
+        }
+        if (!Array.isArray(sensors) || sensors.length < 1) {
+          alert("JSON missing sensors array (place at least 1 sensor).");
+          return;
+        }
+        if (!roomData[roomId]) {
+          alert("Room not found in roomData: " + roomId);
+          return;
+        }
+
+        // bounding box in image-percent space
+        const xs = outline.map(p => p.xPct);
+        const ys = outline.map(p => p.yPct);
+        const minX = Math.min(...xs), maxX = Math.max(...xs);
+        const minY = Math.min(...ys), maxY = Math.max(...ys);
+        const bbW = Math.max(1e-6, maxX - minX);
+        const bbH = Math.max(1e-6, maxY - minY);
+
+  
+        roomData[roomId].tag = "Imported sensors";
+        roomData[roomId].summary = "Sensors imported from uploaded image trace.";
+        roomData[roomId].sensors = sensors.map((s, i) => {
+          const localX = ((s.xPct - minX) / bbW) * 100;
+          const localY = ((s.yPct - minY) / bbH) * 100;
+
+          return {
+            id: `imported-${roomId}-${i}`,
+            domId: `sensor-${roomId}-imported-${i}`,
+            name: s.name || `Imported ESP ${i + 1}`,
+            position: "Imported from image",
+            height: "—",
+            notes: "Imported from upload trace JSON.",
+            color: "green",
+            x: clamp(localX, 0, 100),
+            y: clamp(localY, 0, 100),
+            temperature: (typeof s.temperature === "number" ? s.temperature : 23.0),
+            humidity: 40,
+            co2: 500
+          };
+        });
+
+
+        const regionEl = document.querySelector(`.room-region[data-room-id="${roomId}"]`);
+        if (!regionEl) {
+          alert("Room element not found for: " + roomId);
+          return;
+        }
+
+        regionEl.querySelectorAll(".sensor-dot, .sensor-label").forEach(el => el.remove());
+
+
+        roomData[roomId].sensors.forEach((s) => {
+          const dot = document.createElement("div");
+          dot.id = s.domId;
+          dot.className = "sensor-dot sensor-green";
+          dot.style.left = s.x + "%";
+          dot.style.top = s.y + "%";
+
+          const lab = document.createElement("div");
+          lab.className = "sensor-label";
+          lab.style.left = s.x + "%";
+          lab.style.top = s.y + "%";
+          lab.textContent = s.name;
+
+          regionEl.appendChild(dot);
+          regionEl.appendChild(lab);
+
+          dot.addEventListener("click", (e) => {
+            e.stopPropagation();
+            selectSensor(roomId, s);
+          });
+        });
+
+        selectRoom(roomId);
+        drawHeatmap();
+      }
+
+      updateMapFromJsonBtn.addEventListener("click", () => {
+        const txt = jsonOutput.value.trim();
+        if (!txt) return alert("No JSON found. Click Export JSON first.");
+
+        updateRoomSensorsFromTraceJSON("meeting-room", txt);
+      });
+
+      window.addEventListener("resize", () => {
+        drawHeatmap();
+        fitTraceCanvas();
+      });
+
+      selectRoom("vector-hallway");
+      drawHeatmap();
+      fitTraceCanvas();
+      redrawTrace();
+    </script>
+  </body>
+</html>
+
